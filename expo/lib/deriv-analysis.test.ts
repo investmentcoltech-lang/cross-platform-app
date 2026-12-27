@@ -54,7 +54,7 @@ describe("Deriv digit and quote analysis", () => {
     const summary = scanMarket([2, 2, 2, 4, 4, 1, 3, 3], [1, 2, 2, 3]);
     expect(summary?.hotDigit).toBe(2);
     expect(summary?.coldDigit).toBe(0);
-    expect(summary?.evenRate).toBe(0.75);
+    expect(summary?.evenRate).toBe(0.625);
     expect(summary?.upRate).toBeCloseTo(2 / 3, 10);
   });
 });

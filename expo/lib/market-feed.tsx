@@ -312,6 +312,7 @@ export function MarketFeedProvider({ children }: PropsWithChildren) {
       setForwardTest(next);
       return true;
     },
+    [],
   );
 
   const stopForwardTest = useCallback(() => {
