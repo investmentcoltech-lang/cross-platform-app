@@ -27,6 +27,10 @@
       "expo-font"
     ],
     "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#000000"
+      },
       "package": "app.p96edceb0abdc4e2d9639f7db02a09613"
     }
   }
