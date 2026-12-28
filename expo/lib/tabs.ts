@@ -21,12 +21,12 @@ export const tabs = [
   },
   {
     name: "account",
-    title: "Balance",
+    title: "Account",
     sf: "person.crop.circle",
     selectedSf: "person.crop.circle.fill",
-    md: "account_balance_wallet",
-    selectedMd: "account_balance_wallet",
-    web: "account_balance_wallet",
+    md: "account_circle",
+    selectedMd: "account_circle",
+    web: "account_circle",
   },
 ] as const;
 

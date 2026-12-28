@@ -246,9 +246,9 @@ export default function BalanceScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <Text className="text-[28px] font-bold leading-[34px] tracking-[-0.6px]">Balance</Text>
+        <Text className="text-[28px] font-bold leading-[34px] tracking-[-0.6px]">Connect account</Text>
         <Text className="mt-1 text-[13px] leading-[18px] text-muted-foreground">
-          Optional Deriv connection · read-only here
+          Optional · shows your Deriv balance, read-only
         </Text>
 
         <View className="mb-group mt-group rounded-card bg-card p-inset">
