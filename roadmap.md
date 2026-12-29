@@ -1,7 +1,5 @@
 # Current tasks
 
-- Build Matches analysis with a live Deriv tick feed, digit distribution, uncertainty, payout math, stability checks, and recent readings.
-- Add a synthetic-market scanner and market selection.
-- Add future-tick-only paper testing with an ending that states sample limitations.
-- Add the optional Deriv balance view, keep its token only for the active connection, and include an in-app privacy notice.
-- Check Quick view, lint, type checks, and calculation tests; fix reported issues and commit the finished app.
+- Check the new Analysis screen (three modes, paper test comparison, charcoal and gold look) in the running app and on a phone; it has only passed tests, type checks and lint.
+- Restyle the Account screen's panels to match the thinner, flatter Analysis layout.
+- "Log in with Deriv" button: waits on a Deriv-registered app with a client ID and approved return address.

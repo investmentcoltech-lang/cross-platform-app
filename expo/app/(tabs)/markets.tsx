@@ -79,20 +79,20 @@ export default function MarketsScreen() {
 
   const header = (
     <View className="mb-item">
-      <Text className="text-[28px] font-bold leading-[34px] tracking-[-0.6px]">Markets</Text>
+      <Text className="text-[22px] font-semibold leading-[28px] tracking-[-0.3px]">Markets</Text>
       <Text className="mt-1 text-[13px] leading-[18px] text-muted-foreground">
         {status === "live" ? "Deriv synthetic indices · live ticks" : status === "error" ? "Deriv’s public feed needs a reconnect" : "Connecting to Deriv’s public feed"}
       </Text>
-      <View className="my-group rounded-card bg-card p-inset">
-        <Text className="text-[15px] leading-[21px] text-foreground">
+      <View className="my-inset flex-row items-center justify-between gap-item border-y-hairline border-border py-stack">
+        <Text className="flex-1 text-[13px] leading-[18px] text-muted-foreground">
           Hot, cold, even and up values describe past ticks only. They are not forecasts or trading signals.
         </Text>
         <Pressable
           accessibilityRole="button"
           onPress={reconnect}
-          className="mt-stack min-h-[44px] self-start justify-center rounded-control bg-secondary px-4 active:opacity-80"
+          className="min-h-[44px] justify-center px-stack active:opacity-70"
         >
-          <Text className="text-[14px] font-semibold text-primary">Reconnect feed</Text>
+          <Text className="text-[15px] font-semibold text-primary">Reconnect</Text>
         </Pressable>
       </View>
       <Text className="mb-stack text-[12px] leading-[16px] text-muted-foreground">MARKET FAMILY</Text>
@@ -110,7 +110,7 @@ export default function MarketsScreen() {
                 setFamily(item);
                 tick();
               }}
-              className={`min-h-[44px] items-center justify-center rounded-full px-4 active:opacity-80 ${family === item ? "bg-primary/15" : "bg-secondary"}`}
+              className={`min-h-[44px] items-center justify-center rounded-control border-hairline px-4 active:opacity-70 ${family === item ? "border-primary bg-primary/15" : "border-border"}`}
             >
               <Text className={`text-[13px] font-semibold ${family === item ? "text-primary" : "text-foreground"}`}>
                 {item}
@@ -138,7 +138,7 @@ export default function MarketsScreen() {
           }}
         />
       )}
-      ItemSeparatorComponent={() => <View className="h-hairline bg-border/70" />}
+      ItemSeparatorComponent={() => <View className="h-hairline bg-border" />}
       ListHeaderComponent={header}
       ListEmptyComponent={
         <View className="rounded-card bg-card p-inset">

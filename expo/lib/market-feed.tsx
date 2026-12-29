@@ -9,7 +9,15 @@ import {
   type PropsWithChildren,
 } from "react";
 
-import { digitFromQuote } from "./deriv-analysis";
+import {
+  advanceForwardTest,
+  createForwardTest,
+  digitFromQuote,
+  type ContractSpec,
+  type ForwardTest,
+} from "./deriv-analysis";
+
+export type { ForwardTest };
 
 const PUBLIC_TICK_SOCKET = "wss://api.derivws.com/trading/v1/options/ws/public";
 const HISTORY_LIMIT = 1500;
@@ -26,17 +34,6 @@ export type MarketSnapshot = {
   lastReceivedAt: number | null;
 };
 
-export type ForwardTest = {
-  marketId: string;
-  marketName: string;
-  digit: number;
-  stake: number;
-  totalPayout: number;
-  ticks: number;
-  wins: number;
-  running: boolean;
-};
-
 type MarketFeedValue = {
   status: FeedStatus;
   markets: MarketSnapshot[];
@@ -44,7 +41,8 @@ type MarketFeedValue = {
   selectedMarket: MarketSnapshot | null;
   forwardTest: ForwardTest | null;
   selectMarket: (id: string) => void;
-  startForwardTest: (digit: number, stake: number, totalPayout: number) => boolean;
+  /** Locks a paper test on the selected market; `sampleSize` is the historical window it is compared against. */
+  startForwardTest: (spec: ContractSpec, stake: number, totalPayout: number, sampleSize: number) => boolean;
   stopForwardTest: () => void;
   reconnect: () => void;
 };
@@ -218,11 +216,7 @@ export function MarketFeedProvider({ children }: PropsWithChildren) {
 
         const running = forwardRef.current;
         if (running?.running && running.marketId === id) {
-          const next = {
-            ...running,
-            ticks: running.ticks + 1,
-            wins: running.wins + (digit === running.digit ? 1 : 0),
-          };
+          const next = advanceForwardTest(running, digit);
           forwardRef.current = next;
           setForwardTest(next);
         }
@@ -284,30 +278,13 @@ export function MarketFeedProvider({ children }: PropsWithChildren) {
   }, []);
 
   const startForwardTest = useCallback(
-    (digit: number, stake: number, totalPayout: number) => {
+    (spec: ContractSpec, stake: number, totalPayout: number, sampleSize: number) => {
       const selectedId = selectedRef.current;
       const market = selectedId ? marketsRef.current.get(selectedId) : undefined;
-      if (
-        statusRef.current !== "live" ||
-        !market ||
-        market.digits.length === 0 ||
-        !Number.isInteger(digit) ||
-        digit < 0 ||
-        digit > 9 ||
-        !(stake > 0 && totalPayout > stake)
-      ) {
-        return false;
-      }
-      const next: ForwardTest = {
-        marketId: market.id,
-        marketName: market.name,
-        digit,
-        stake,
-        totalPayout,
-        ticks: 0,
-        wins: 0,
-        running: true,
-      };
+      if (statusRef.current !== "live" || !market || market.digits.length === 0) return false;
+      const size = Math.max(1, Math.trunc(sampleSize) || 1);
+      const next = createForwardTest(market, spec, stake, totalPayout, market.digits.slice(-size));
+      if (!next) return false;
       forwardRef.current = next;
       setForwardTest(next);
       return true;

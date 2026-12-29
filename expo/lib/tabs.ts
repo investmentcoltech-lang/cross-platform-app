@@ -3,7 +3,7 @@ import { palette } from "./theme";
 export const tabs = [
   {
     name: "index",
-    title: "Matches",
+    title: "Analysis",
     sf: "chart.bar",
     selectedSf: "chart.bar.fill",
     md: "bar_chart",
@@ -36,6 +36,6 @@ export const accent = {
 } as const;
 
 export const accentTint = {
-  light: "#d8eef0",
-  dark: "#183a45",
+  light: "#e9e1cb",
+  dark: "#2a2518",
 } as const;

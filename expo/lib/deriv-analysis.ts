@@ -14,15 +14,6 @@ export type MarketScanSummary = {
   upRate: number;
 };
 
-/** Fixed, clearly labelled demonstration readings shown only until real ticks arrive. */
-export const ILLUSTRATIVE_DIGITS = (() => {
-  let state = 0x51f15e;
-  return Array.from({ length: 1000 }, () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return Math.floor((state / 4294967296) * 10);
-  });
-})();
-
 export function digitFromQuote(quote: number, precision: number): number {
   if (!Number.isFinite(quote)) return Number.NaN;
   const places = Math.max(0, Math.min(10, Math.trunc(precision)));
@@ -89,4 +80,143 @@ export function scanMarket(digits: readonly number[], prices: readonly number[])
     evenRate: digits.filter((digit) => digit % 2 === 0).length / digits.length,
     upRate: comparisons > 0 ? upMoves / comparisons : 0,
   };
+}
+export type ContractType = "matches" | "differs" | "over" | "under" | "even" | "odd";
+
+/** `digit` is the target for Matches/Differs and the barrier for Over/Under; Even/Odd ignore it. */
+export type ContractSpec = { type: ContractType; digit: number };
+
+export type StreakSummary = {
+  /** Length of the run the sample ends on; 0 for an empty sample. */
+  current: number;
+  /** Whether that run is wins, losses, or absent. */
+  currentIsWin: boolean | null;
+  longestWin: number;
+  longestLoss: number;
+};
+
+export type ForwardTest = {
+  marketId: string;
+  marketName: string;
+  spec: ContractSpec;
+  stake: number;
+  totalPayout: number;
+  /** Outcomes in the historical sample at the moment the test was locked. */
+  baselineTicks: number;
+  baselineWins: number;
+  /** Ticks received after the test started. */
+  ticks: number;
+  wins: number;
+  running: boolean;
+};
+
+function isDigit(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 9;
+}
+
+export function usesDigit(type: ContractType): boolean {
+  return type !== "even" && type !== "odd";
+}
+
+/** Over 9 and Under 0 can never win, so they are not offered. */
+export function isValidSpec(spec: ContractSpec): boolean {
+  if (!usesDigit(spec.type)) return true;
+  if (!isDigit(spec.digit)) return false;
+  if (spec.type === "over") return spec.digit <= 8;
+  if (spec.type === "under") return spec.digit >= 1;
+  return true;
+}
+
+export function isWin(spec: ContractSpec, digit: number): boolean {
+  if (!isDigit(digit) || !isValidSpec(spec)) return false;
+  switch (spec.type) {
+    case "matches":
+      return digit === spec.digit;
+    case "differs":
+      return digit !== spec.digit;
+    case "over":
+      return digit > spec.digit;
+    case "under":
+      return digit < spec.digit;
+    case "even":
+      return digit % 2 === 0;
+    case "odd":
+      return digit % 2 === 1;
+  }
+}
+
+/** Win share if every last digit were equally likely: a reference line, not a forecast. */
+export function uniformProbability(spec: ContractSpec): number {
+  let wins = 0;
+  for (let digit = 0; digit <= 9; digit += 1) wins += isWin(spec, digit) ? 1 : 0;
+  return wins / 10;
+}
+
+export function describeSpec(spec: ContractSpec): string {
+  const name = { matches: "Matches", differs: "Differs", over: "Over", under: "Under", even: "Even", odd: "Odd" }[spec.type];
+  return usesDigit(spec.type) ? `${name} ${spec.digit}` : name;
+}
+
+/** Counts wins among the received digits; anything that is not a digit 0–9 is left out of the sample. */
+export function outcomeStats(digits: readonly number[], spec: ContractSpec): DigitStats {
+  let n = 0;
+  let count = 0;
+  for (const digit of digits) {
+    if (!isDigit(digit)) continue;
+    n += 1;
+    if (isWin(spec, digit)) count += 1;
+  }
+  const [lower, upper] = wilsonInterval(count, n);
+  return { n, count, probability: n > 0 ? count / n : 0, lower, upper };
+}
+
+export function outcomeStreaks(digits: readonly number[], spec: ContractSpec): StreakSummary {
+  let current = 0;
+  let currentIsWin: boolean | null = null;
+  let longestWin = 0;
+  let longestLoss = 0;
+  for (const digit of digits) {
+    if (!isDigit(digit)) continue;
+    const win = isWin(spec, digit);
+    current = win === currentIsWin ? current + 1 : 1;
+    currentIsWin = win;
+    if (win) longestWin = Math.max(longestWin, current);
+    else longestLoss = Math.max(longestLoss, current);
+  }
+  return { current, currentIsWin, longestWin, longestLoss };
+}
+
+/** Locks a paper test against the historical sample; returns null when the quote or contract is unusable. */
+export function createForwardTest(
+  market: { id: string; name: string },
+  spec: ContractSpec,
+  stake: number,
+  totalPayout: number,
+  historical: readonly number[],
+): ForwardTest | null {
+  if (!isValidSpec(spec) || !Number.isFinite(breakEvenProbability(stake, totalPayout))) return null;
+  const baseline = outcomeStats(historical, spec);
+  return {
+    marketId: market.id,
+    marketName: market.name,
+    spec: { ...spec },
+    stake,
+    totalPayout,
+    baselineTicks: baseline.n,
+    baselineWins: baseline.count,
+    ticks: 0,
+    wins: 0,
+    running: true,
+  };
+}
+
+/** Scores one newly received tick as one paper contract. Stopped tests and unreadable digits change nothing. */
+export function advanceForwardTest(test: ForwardTest, digit: number): ForwardTest {
+  if (!test.running || !isDigit(digit)) return test;
+  return { ...test, ticks: test.ticks + 1, wins: test.wins + (isWin(test.spec, digit) ? 1 : 0) };
+}
+
+/** Paper profit or loss if one contract had been bought on every counted tick. */
+export function paperResult(wins: number, ticks: number, stake: number, totalPayout: number): number {
+  return wins * totalPayout - ticks * stake;
 }
