@@ -2,6 +2,7 @@ import {
   breakEvenProbability,
   expectedValue,
   outcomeStats,
+  isValidSpec,
   type ContractSpec,
   type DigitStats,
 } from "./deriv-analysis";
@@ -34,7 +35,9 @@ export function assessAutoEntry(
 
   let reason = "Historical sample is not large enough.";
   let eligible = false;
-  if (!Number.isFinite(breakEven)) {
+  if (!isValidSpec(spec)) {
+    reason = "The selected contract barrier is invalid.";
+  } else if (!Number.isFinite(breakEven)) {
     reason = "The quote has no valid break-even probability.";
   } else if (stats.n < minimumSample) {
     reason = "Waiting for at least " + minimumSample + " valid historical ticks.";
