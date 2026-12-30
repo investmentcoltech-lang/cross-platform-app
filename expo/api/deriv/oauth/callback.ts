@@ -31,7 +31,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const tokenResponse = await fetch("https://auth.deriv.com/oauth2/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
+      body: body.toString(),
     });
     const tokenData: unknown = await tokenResponse.json();
     if (!tokenResponse.ok || !tokenData || typeof tokenData !== "object") {
