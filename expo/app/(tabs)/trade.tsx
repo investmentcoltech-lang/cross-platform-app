@@ -401,7 +401,7 @@ export default function TradeScreen() {
             Sign in on Deriv. Your access token is encrypted on the server and never placed in this app's JavaScript or local storage.
           </Text>
           {Platform.OS === "web" ? (
-            <Button onPress={() => { window.location.assign(API + "/oauth/start"); }} disabled={busy || connected}>
+            <Button onPress={() => { (globalThis as typeof globalThis & { window?: { location: { assign: (url: string) => void } } }).window?.location.assign(API + "/oauth/start"); }} disabled={busy || connected}>
               {connected ? "Deriv connected" : "Connect with Deriv"}
             </Button>
           ) : (
