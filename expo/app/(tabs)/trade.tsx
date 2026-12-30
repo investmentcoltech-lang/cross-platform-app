@@ -418,7 +418,7 @@ export default function TradeScreen() {
               {filteredAccounts.length === 0 ? <Text className="text-[13px] text-muted-foreground">No {mode} account was returned for this session.</Text> : null}
             </View>
           ) : null}
-          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || mode === "real" || connected} variant="tinted" className="mt-item">
+          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || mode === "real"} variant="tinted" className="mt-item">
             {connected ? "Trading connection active" : "Connect selected demo account"}
           </Button>
           <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">
