@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/Input";
 import { Text } from "@/components/ui/Text";
 import { useTabBarClearance } from "@/components/floating-tab-bar";
 import { useMarketFeed } from "@/lib/market-feed";
+import { assessAutoEntry, autoRiskStopReason } from "@/lib/auto-strategy";
+import type { ContractSpec, ContractType } from "@/lib/deriv-analysis";
 
 const API = "https://api.derivws.com/trading/v1/options";
 type Mode = "demo" | "real";
@@ -51,6 +53,17 @@ export default function TradeScreen() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [lastTrade, setLastTrade] = useState("");
   const [tradeCount, setTradeCount] = useState(0);
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoStatus, setAutoStatus] = useState("Automation is off. Demo account only.");
+  const [autoTradeCount, setAutoTradeCount] = useState(0);
+  const [autoPnl, setAutoPnl] = useState(0);
+  const [autoConsecutiveLosses, setAutoConsecutiveLosses] = useState(0);
+  const [autoMaxTrades, setAutoMaxTrades] = useState("5");
+  const [autoMaxLoss, setAutoMaxLoss] = useState("2");
+  const autoBusy = useRef(false);
+  const lastAutoTickAt = useRef<number | null>(null);
+  const lastAutoAttemptAt = useRef(0);
+  const autoOpenContracts = useRef(new Set<string>());
 
   const filteredAccounts = useMemo(() => accounts.filter((account) => isMode(account, mode)), [accounts, mode]);
   const market = selectedMarket;
@@ -58,7 +71,7 @@ export default function TradeScreen() {
   const amount = Number(stake);
   const ticks = Number(duration);
   const canQuote = connected && !!market && Number.isFinite(amount) && amount > 0 && amount <= 1 && Number.isInteger(ticks) && ticks >= 1 && ticks <= 10 && (!isDigitContract || /^[0-9]$/.test(digit));
-  const canBuy = mode === "demo" && !!quote && canQuote && tradeCount < 10;
+  const canBuy = mode === "demo" && !autoEnabled && !!quote && canQuote && tradeCount < 10;
 
   const rejectPending = (error: Error) => {
     for (const entry of pending.current.values()) {
@@ -87,6 +100,9 @@ export default function TradeScreen() {
     socket.current?.close();
     socket.current = null;
     setConnected(false);
+    setAutoEnabled(false);
+    setAutoStatus("Automation stopped because the trading connection closed.");
+    autoOpenContracts.current.clear();
     setQuote(null);
     setLastTrade("");
   };
@@ -96,6 +112,99 @@ export default function TradeScreen() {
     socket.current?.close();
     socket.current = null;
   }, []);
+
+  useEffect(() => {
+    if (!autoEnabled) return;
+    if (mode !== "demo") {
+      setAutoEnabled(false);
+      setAutoStatus("Automation is restricted to demo accounts.");
+      return;
+    }
+    if (!connected || !market || !market.lastReceivedAt) return;
+    const tickAt = market.lastReceivedAt;
+    if (lastAutoTickAt.current === tickAt) return;
+    lastAutoTickAt.current = tickAt;
+
+    const riskReason = autoRiskStopReason(
+      { trades: autoTradeCount, netProfit: autoPnl, consecutiveLosses: autoConsecutiveLosses },
+      {
+        maxTrades: Math.max(1, Math.min(20, Math.trunc(Number(autoMaxTrades)) || 5)),
+        maxSessionLoss: Math.max(0.1, Number(autoMaxLoss) || 2),
+        maxConsecutiveLosses: 2,
+      },
+    );
+    if (riskReason) {
+      setAutoEnabled(false);
+      setAutoStatus(riskReason + " Automation stopped.");
+      return;
+    }
+    if (autoBusy.current || autoOpenContracts.current.size > 0) return;
+    if (Date.now() - lastAutoAttemptAt.current < 30000) return;
+    if (market.digits.length < 500) {
+      setAutoStatus("Collecting at least 500 live/history ticks before evaluating entries.");
+      return;
+    }
+
+    const typeMap: Record<Contract, ContractType> = {
+      DIGITMATCH: "matches",
+      DIGITDIFF: "differs",
+      DIGITOVER: "over",
+      DIGITUNDER: "under",
+      DIGITEVEN: "even",
+      DIGITODD: "odd",
+    };
+    const spec: ContractSpec = { type: typeMap[contract], digit: Number(digit) };
+    const amountNow = Number(stake);
+    const durationNow = Number(duration);
+    if (!Number.isFinite(amountNow) || amountNow <= 0 || amountNow > 1 || !Number.isInteger(durationNow) || durationNow < 1 || durationNow > 10) {
+      setAutoStatus("Check the stake and duration in the order ticket.");
+      return;
+    }
+
+    autoBusy.current = true;
+    lastAutoAttemptAt.current = Date.now();
+    setAutoStatus("Evaluating the latest quote against the 500-tick historical sample…");
+    void (async () => {
+      try {
+        const request: Message = {
+          proposal: 1,
+          amount: amountNow,
+          basis: "stake",
+          contract_type: contract,
+          currency,
+          duration: durationNow,
+          duration_unit: "t",
+          underlying_symbol: market.id,
+        };
+        if (contract !== "DIGITEVEN" && contract !== "DIGITODD") request.barrier = digit;
+        const proposalResponse = await send(request);
+        const proposal = asRecord(proposalResponse.proposal);
+        if (typeof proposal.id !== "string") throw new Error("Deriv did not return an automation quote.");
+        const askPrice = Number(proposal.ask_price);
+        const payout = Number(proposal.payout);
+        const assessment = assessAutoEntry(market.digits.slice(-500), spec, amountNow, payout, 500, 0.02);
+        setAutoStatus(
+          assessment.reason + " Historical win rate " +
+          (assessment.stats.probability * 100).toFixed(1) + "%; break-even " +
+          (assessment.breakEven * 100).toFixed(1) + "%."
+        );
+        if (!assessment.eligible || !Number.isFinite(askPrice) || !Number.isFinite(payout)) return;
+
+        const buyResponse = await send({ buy: proposal.id, price: askPrice });
+        const buy = asRecord(buyResponse.buy);
+        if (!buy.contract_id) throw new Error("Deriv did not confirm the automated demo purchase.");
+        const contractId = String(buy.contract_id);
+        autoOpenContracts.current.add(contractId);
+        setAutoTradeCount((count) => count + 1);
+        setAutoStatus("Demo contract " + contractId + " purchased. Waiting for settlement.");
+        await send({ proposal_open_contract: 1, contract_id: Number(buy.contract_id), subscribe: 1 });
+      } catch (error) {
+        setAutoStatus(error instanceof Error ? error.message : "Automation request failed.");
+      } finally {
+        autoBusy.current = false;
+      }
+    })();
+  }, [autoEnabled, mode, connected, market, contract, digit, stake, duration, currency, autoTradeCount, autoPnl, autoConsecutiveLosses, autoMaxTrades, autoMaxLoss]);
 
   const getAccounts = async () => {
     if (!appId.trim() || !token.trim()) {
@@ -181,6 +290,16 @@ export default function TradeScreen() {
             const status = String(open.status ?? "open").toUpperCase();
             const profit = Number(open.profit);
             setLastTrade("Contract " + open.contract_id + " · " + status + (Number.isFinite(profit) ? " · P/L " + profit.toFixed(2) : ""));
+            const contractId = String(open.contract_id);
+            const settled = open.is_sold === 1 || open.is_sold === true || ["WON", "LOST", "SOLD"].includes(status);
+            if (autoOpenContracts.current.has(contractId) && settled) {
+              autoOpenContracts.current.delete(contractId);
+              if (Number.isFinite(profit)) {
+                setAutoPnl((value) => value + profit);
+                setAutoConsecutiveLosses((value) => profit < 0 ? value + 1 : 0);
+                setAutoStatus("Demo contract settled. Result: " + profit.toFixed(2) + " " + currency + ".");
+              }
+            }
           }
         };
       });
@@ -285,8 +404,8 @@ export default function TradeScreen() {
         <View className="mb-group rounded-card border border-border bg-card p-inset">
           <Text className="mb-stack text-[13px] font-semibold uppercase tracking-[1px] text-muted-foreground">Account mode</Text>
           <View className="flex-row gap-2">
-            <Button variant={mode === "demo" ? "default" : "tinted"} className="flex-1" onPress={() => { setMode("demo"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "demo"))?.account_id ?? ""); disconnect(); }}>DEMO</Button>
-            <Button variant={mode === "real" ? "default" : "tinted"} className="flex-1" onPress={() => { setMode("real"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "real"))?.account_id ?? ""); disconnect(); }}>REAL</Button>
+            <Button variant={mode === "demo" ? "default" : "tinted"} className="flex-1" onPress={() => { setAutoEnabled(false); setMode("demo"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "demo"))?.account_id ?? ""); disconnect(); }}>DEMO</Button>
+            <Button variant={mode === "real" ? "default" : "tinted"} className="flex-1" onPress={() => { setAutoEnabled(false); setMode("real"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "real"))?.account_id ?? ""); disconnect(); }}>REAL</Button>
           </View>
           {mode === "real" ? (
             <Text className="mt-item text-[13px] leading-[19px] text-muted-foreground">Real-account execution is intentionally locked in this preview. We will enable it only after secure OAuth and server-side credential handling are configured and tested.</Text>
@@ -350,6 +469,57 @@ export default function TradeScreen() {
             </View>
           ) : null}
           <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Trade controls are manual only in this phase. No strategy runs automatically. The first release caps stake at 1 account-currency unit and 10 purchases per session.</Text>
+        </View>
+
+        <View className="mb-group rounded-card border border-border bg-card p-inset">
+          <Text className="mb-stack text-[17px] font-semibold">Automated demo</Text>
+          <Text className="mb-stack text-[12px] leading-[18px] text-muted-foreground">Experimental automation. Uses the selected market and contract above. It requests a fresh quote and only enters when the last 500 ticks clear the configured historical filter. This is not a prediction and does not establish a real trading edge.</Text>
+          <View className="mb-item flex-row gap-2">
+            <View className="flex-1">
+              <Text className="mb-inline text-[12px] text-muted-foreground">Max trades / session</Text>
+              <Input value={autoMaxTrades} onChangeText={(value) => setAutoMaxTrades(value.replace(/[^0-9]/g, "").slice(0, 2))} keyboardType="number-pad" />
+            </View>
+            <View className="flex-1">
+              <Text className="mb-inline text-[12px] text-muted-foreground">Max session loss ({currency})</Text>
+              <Input value={autoMaxLoss} onChangeText={(value) => setAutoMaxLoss(value.replace(/[^0-9.]/g, "").slice(0, 7))} keyboardType="decimal-pad" />
+            </View>
+          </View>
+          <View className="mb-item flex-row items-center justify-between">
+            <Text className="text-[13px] text-muted-foreground">Session trades</Text>
+            <Text className="text-[14px] font-semibold">{autoTradeCount} / {Math.max(1, Math.min(20, Math.trunc(Number(autoMaxTrades)) || 5))}</Text>
+          </View>
+          <View className="mb-item flex-row items-center justify-between">
+            <Text className="text-[13px] text-muted-foreground">Demo net result</Text>
+            <Text className="text-[14px] font-semibold">{autoPnl.toFixed(2)} {currency}</Text>
+          </View>
+          <View className="mb-item flex-row items-center justify-between">
+            <Text className="text-[13px] text-muted-foreground">Consecutive losses</Text>
+            <Text className="text-[14px] font-semibold">{autoConsecutiveLosses} / 2</Text>
+          </View>
+          <Text className="mb-item text-[13px] leading-[19px]">{autoStatus}</Text>
+          {mode !== "demo" ? (
+            <Text className="text-[12px] leading-[18px] text-muted-foreground">Switch to Demo to use automation. Real-account automation is unavailable.</Text>
+          ) : (
+            <View className="flex-row gap-2">
+              <Button className="flex-1" disabled={!connected || !market || autoEnabled || autoTradeCount >= Math.max(1, Math.min(20, Math.trunc(Number(autoMaxTrades)) || 5))} onPress={() => {
+                if (Number(autoMaxLoss) <= 0 || !Number.isFinite(Number(autoMaxLoss))) {
+                  setAutoStatus("Enter a session loss limit greater than zero.");
+                  return;
+                }
+                setAutoEnabled(true);
+                setAutoStatus("Automation armed. Waiting for the next eligible market tick.");
+              }}>Start automation</Button>
+              <Button variant="tinted" className="flex-1" disabled={!autoEnabled} onPress={() => {
+                setAutoEnabled(false);
+                setAutoStatus("Automation stopped by you. Any open demo contract will continue to settle.");
+              }}>Stop</Button>
+            </View>
+          )}
+          <Button variant="tinted" className="mt-item" onPress={() => {
+            setAutoEnabled(false);
+            setAutoStatus("Emergency stop activated. No new automated demo purchases will be sent.");
+          }}>Emergency stop</Button>
+          <Text className="mt-stack text-[11px] leading-[17px] text-muted-foreground">Hard limits: maximum stake 1 account unit, one open automated contract at a time, 30-second cooldown, 2 consecutive losses, and a session trade/loss cap. Automation is demo-only.</Text>
         </View>
 
         <View className="mb-group rounded-card border border-border bg-card p-inset">
