@@ -360,10 +360,6 @@ export default function TradeScreen() {
 
   const buyContract = async () => {
     if (!canBuy || !quote) return;
-    if (mode === "real") {
-      setNotice("Real-account purchases are disabled until secure server-side OAuth is configured and reviewed.");
-      return;
-    }
     setBusy(true);
     setNotice("Submitting the purchase to Deriv…");
     try {
@@ -427,7 +423,7 @@ export default function TradeScreen() {
             <View className="mt-item">
               <Text className="mb-stack text-[12px] text-muted-foreground">AVAILABLE {mode.toUpperCase()} ACCOUNTS</Text>
               {filteredAccounts.map((item) => (
-                <Button key={item.account_id} variant={accountId === item.account_id ? "default" : "tinted"} className="mb-stack" onPress={() => { setAccountId(item.account_id); setQuote(null); }}>{item.account_id} · {item.currency}</Button>
+                <Button key={item.account_id} variant={accountId === item.account_id ? "default" : "tinted"} className="mb-stack" onPress={() => { setAccountId(item.account_id); setQuote(null); }}>{item.account_id + " · " + item.currency}</Button>
               ))}
               {filteredAccounts.length === 0 ? <Text className="text-[13px] text-muted-foreground">No {mode} account was returned for this token.</Text> : null}
             </View>
