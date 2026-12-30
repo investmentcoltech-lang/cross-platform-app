@@ -169,7 +169,7 @@ export default function BalanceScreen() {
             Sign in directly on Deriv. The server exchanges the authorization code and encrypts the access token in an HttpOnly cookie. The token is not exposed to this screen or saved in browser storage.
           </Text>
           {Platform.OS === "web" ? (
-            <Button onPress={() => { window.location.assign("/api/deriv/oauth/start"); }} disabled={busy || connected} className="mt-item min-h-[50px]">
+            <Button onPress={() => { (globalThis as typeof globalThis & { window?: { location: { assign: (url: string) => void } } }).window?.location.assign("/api/deriv/oauth/start"); }} disabled={busy || connected} className="mt-item min-h-[50px]">
               {connected ? "Deriv account connected" : "Continue with Deriv"}
             </Button>
           ) : (
