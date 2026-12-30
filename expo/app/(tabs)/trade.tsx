@@ -10,7 +10,7 @@ import { useMarketFeed } from "@/lib/market-feed";
 import { assessAutoEntry, autoRiskStopReason } from "@/lib/auto-strategy";
 import type { ContractSpec, ContractType } from "@/lib/deriv-analysis";
 
-const API = "https://api.derivws.com/trading/v1/options";
+const API = "/api/deriv";
 type Mode = "demo" | "real";
 type Contract = "DIGITMATCH" | "DIGITDIFF" | "DIGITOVER" | "DIGITUNDER" | "DIGITEVEN" | "DIGITODD";
 type Account = { account_id: string; account_type: string; currency: string };
@@ -22,6 +22,7 @@ function asRecord(value: unknown): Message {
 }
 function getError(value: unknown): string {
   const message = asRecord(value);
+  if (typeof message.error === "string") return message.error;
   const error = asRecord(message.error);
   return typeof error.message === "string" ? error.message : "Deriv could not complete the request.";
 }
@@ -37,8 +38,6 @@ export default function TradeScreen() {
   const socket = useRef<WebSocket | null>(null);
   const requestId = useRef(0);
   const pending = useRef(new Map<number, { resolve: (value: Message) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>());
-  const [appId, setAppId] = useState("");
-  const [token, setToken] = useState("");
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountId, setAccountId] = useState("");
   const [mode, setMode] = useState<Mode>("demo");
@@ -211,28 +210,18 @@ export default function TradeScreen() {
   }, [autoEnabled, mode, connected, feedStatus, market, contract, digit, stake, duration, currency, autoTradeCount, autoPnl, autoConsecutiveLosses, autoMaxTrades, autoMaxLoss]);
 
   const getAccounts = async () => {
-    if (!appId.trim() || !token.trim()) {
-      setNotice("Enter your Deriv App ID and API token.");
-      return;
-    }
     setBusy(true);
-    setNotice("Loading your Deriv accounts…");
+    setNotice("Loading your Deriv accounts through the secure session…");
     disconnect();
     try {
-      const response = await fetch(API + "/accounts", {
-        headers: { Authorization: "Bearer " + token.trim(), "Deriv-App-ID": appId.trim() },
-      });
+      const response = await fetch(API + "/accounts", { credentials: "include" });
       const payload: unknown = await response.json();
       if (!response.ok) throw new Error(getError(payload));
       const data = asRecord(payload).data;
       const parsed = Array.isArray(data) ? data.flatMap((item) => {
         const row = asRecord(item);
         if (typeof row.account_id !== "string") return [];
-        return [{
-          account_id: row.account_id,
-          account_type: typeof row.account_type === "string" ? row.account_type : "",
-          currency: typeof row.currency === "string" ? row.currency : "USD",
-        }];
+        return [{ account_id: row.account_id, account_type: typeof row.account_type === "string" ? row.account_type : "", currency: typeof row.currency === "string" ? row.currency : "USD" }];
       }) : [];
       setAccounts(parsed);
       const first = parsed.find((item) => isMode(item, "demo"));
@@ -240,54 +229,41 @@ export default function TradeScreen() {
       setNotice(parsed.length ? "Accounts loaded. Demo is selected by default." : "No Options accounts were returned.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load accounts.");
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   };
 
   const connectAccount = async () => {
     const selected = filteredAccounts.find((item) => item.account_id === accountId);
-    if (!selected) {
-      setNotice("Choose an account for the selected mode.");
-      return;
-    }
-    if (mode === "real") {
-      setNotice("Real-account execution is disabled in this preview until secure server-side OAuth is configured and reviewed.");
-      return;
-    }
+    if (!selected) { setNotice("Choose a demo account first."); return; }
+    if (mode !== "demo") { setNotice("Real-account trading is locked. Choose a demo account."); return; }
     setBusy(true);
-    setNotice("Requesting a secure Deriv trading session…");
+    setNotice("Requesting a one-time Deriv demo connection…");
     disconnect();
     try {
-      const response = await fetch(API + "/accounts/" + encodeURIComponent(accountId) + "/otp", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token.trim(), "Deriv-App-ID": appId.trim() },
+      const response = await fetch(API + "/otp", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account_id: accountId }),
       });
       const payload: unknown = await response.json();
       if (!response.ok) throw new Error(getError(payload));
-      const url = asRecord(asRecord(payload).data).url;
-      if (typeof url !== "string" || !url.startsWith("wss://api.derivws.com/")) throw new Error("Deriv did not return a valid trading session URL.");
+      const url = asRecord(payload).url;
+      if (typeof url !== "string" || !url.startsWith("wss://api.derivws.com/")) throw new Error("Deriv did not return a valid demo trading session.");
       const ws = new WebSocket(url);
       socket.current = ws;
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("Deriv connection timed out.")), 12000);
         ws.onopen = () => { clearTimeout(timer); resolve(); };
-        ws.onerror = () => { clearTimeout(timer); reject(new Error("Could not connect to Deriv trading."));
-        };
-        ws.onclose = () => {
-          setConnected(false);
-          rejectPending(new Error("Deriv closed the trading connection."));
-        };
+        ws.onerror = () => { clearTimeout(timer); reject(new Error("Could not connect to Deriv trading.")); };
+        ws.onclose = () => { setConnected(false); rejectPending(new Error("Deriv closed the trading connection.")); };
         ws.onmessage = (event) => {
           let message: Message;
           try { message = asRecord(JSON.parse(String(event.data))); } catch { return; }
           const id = Number(message.req_id);
           const waiting = pending.current.get(id);
           if (waiting) {
-            clearTimeout(waiting.timer);
-            pending.current.delete(id);
-            if (message.error) waiting.reject(new Error(getError(message)));
-            else waiting.resolve(message);
+            clearTimeout(waiting.timer); pending.current.delete(id);
+            if (message.error) waiting.reject(new Error(getError(message))); else waiting.resolve(message);
           }
           const open = asRecord(message.proposal_open_contract);
           if (open.contract_id) {
@@ -312,14 +288,21 @@ export default function TradeScreen() {
       const balance = asRecord(balanceResponse.balance);
       if (typeof balance.currency === "string") setCurrency(balance.currency);
       setConnected(true);
-      setNotice("Connected to " + mode.toUpperCase() + " account " + accountId + ". Balance: " + String(balance.balance ?? "available") + " " + String(balance.currency ?? selected.currency) + ".");
+      setNotice("Connected to DEMO account " + accountId + ". Balance: " + String(balance.balance ?? "available") + " " + String(balance.currency ?? selected.currency) + ".");
     } catch (error) {
       disconnect();
       setNotice(error instanceof Error ? error.message : "Could not connect to Deriv.");
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   };
+
+  useEffect(() => {
+    let active = true;
+    void fetch(API + "/session", { credentials: "include" })
+      .then((response) => response.json())
+      .then((payload: unknown) => { if (active && asRecord(payload).connected === true) void getAccounts(); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   const requestQuote = async () => {
     if (!canQuote || !market) return;
@@ -413,25 +396,34 @@ export default function TradeScreen() {
         </View>
 
         <View className="mb-group rounded-card border border-border bg-card p-inset">
-          <Text className="mb-stack text-[17px] font-semibold">Connect Deriv</Text>
-          <Text className="mb-inline text-[12px] text-muted-foreground">Deriv App ID</Text>
-          <Input value={appId} onChangeText={setAppId} keyboardType="number-pad" placeholder="Registered App ID" autoCapitalize="none" className="mb-item" />
-          <Text className="mb-inline text-[12px] text-muted-foreground">Personal API token</Text>
-          <Input value={token} onChangeText={setToken} secureTextEntry autoCapitalize="none" placeholder="Token with trade permission" />
-          <Button onPress={getAccounts} disabled={busy || !appId.trim() || !token.trim()} className="mt-item">{busy ? "Please wait…" : "Load accounts"}</Button>
+          <Text className="mb-stack text-[17px] font-semibold">Secure Deriv connection</Text>
+          <Text className="mb-stack text-[13px] leading-[19px] text-muted-foreground">
+            Sign in on Deriv. Your access token is encrypted on the server and never placed in this app's JavaScript or local storage.
+          </Text>
+          {Platform.OS === "web" ? (
+            <Button onPress={() => { window.location.assign(API + "/oauth/start"); }} disabled={busy || connected}>
+              {connected ? "Deriv connected" : "Connect with Deriv"}
+            </Button>
+          ) : (
+            <Text className="text-[12px] leading-[18px] text-muted-foreground">Secure OAuth connection is currently available in the hosted web app.</Text>
+          )}
           {accounts.length > 0 ? (
             <View className="mt-item">
               <Text className="mb-stack text-[12px] text-muted-foreground">AVAILABLE {mode.toUpperCase()} ACCOUNTS</Text>
               {filteredAccounts.map((item) => (
-                <Button key={item.account_id} variant={accountId === item.account_id ? "default" : "tinted"} className="mb-stack" onPress={() => { setAccountId(item.account_id); setQuote(null); }}>{item.account_id + " · " + item.currency}</Button>
+                <Button key={item.account_id} variant={accountId === item.account_id ? "default" : "tinted"} className="mb-stack" onPress={() => { setAccountId(item.account_id); setQuote(null); }}>
+                  {item.account_id + " · " + item.currency}
+                </Button>
               ))}
-              {filteredAccounts.length === 0 ? <Text className="text-[13px] text-muted-foreground">No {mode} account was returned for this token.</Text> : null}
+              {filteredAccounts.length === 0 ? <Text className="text-[13px] text-muted-foreground">No {mode} account was returned for this session.</Text> : null}
             </View>
           ) : null}
-          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || mode === "real"} variant={connected ? "tinted" : "default"} className="mt-item">
-            {connected ? "Disconnect account" : "Connect selected account"}
+          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || mode === "real" || connected} variant="tinted" className="mt-item">
+            {connected ? "Trading connection active" : "Connect selected demo account"}
           </Button>
-          <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Use a demo-only token in this preview. The token is held in screen memory and not saved to device storage. Never paste a real-account token here.</Text>
+          <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">
+            Demo execution only. Real-account order routing remains disabled until a separate safety review.
+          </Text>
         </View>
 
         <View className="mb-group rounded-card border border-border bg-card p-inset">
