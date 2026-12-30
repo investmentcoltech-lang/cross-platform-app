@@ -1,13 +1,11 @@
+import { Buffer } from "node:buffer";
+import { webcrypto } from "node:crypto";
 import type { ApiRequest, ApiResponse } from "../_shared";
 import { setCookie, transactionCookieName } from "../_shared";
 
-function base64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
+function base64Url(bytes: Uint8Array): string { return Buffer.from(bytes).toString("base64url"); }
 function randomString(length: number): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(length)));
+  return base64Url(webcrypto.getRandomValues(new Uint8Array(length)));
 }
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -19,7 +17,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const verifier = randomString(64);
     const state = randomString(32);
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+    const digest = await webcrypto.subtle.digest("SHA-256", Buffer.from(verifier));
     const challenge = base64Url(new Uint8Array(digest));
     setCookie(res, transactionCookieName(), JSON.stringify({ state, verifier }), 600);
     const url = new URL("https://auth.deriv.com/oauth2/auth");
