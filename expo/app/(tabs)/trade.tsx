@@ -33,7 +33,7 @@ function isMode(account: Account, mode: Mode): boolean {
 export default function TradeScreen() {
   const insets = useSafeAreaInsets();
   const tabClearance = useTabBarClearance();
-  const { selectedMarket } = useMarketFeed();
+  const { selectedMarket, status: feedStatus } = useMarketFeed();
   const socket = useRef<WebSocket | null>(null);
   const requestId = useRef(0);
   const pending = useRef(new Map<number, { resolve: (value: Message) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>());
@@ -120,10 +120,14 @@ export default function TradeScreen() {
       setAutoStatus("Automation is restricted to demo accounts.");
       return;
     }
-    if (!connected || !market || !market.lastReceivedAt) return;
+    if (!connected || feedStatus !== "live" || !market || !market.lastReceivedAt) return;
     const tickAt = market.lastReceivedAt;
     if (lastAutoTickAt.current === tickAt) return;
     lastAutoTickAt.current = tickAt;
+    if (Date.now() - tickAt > 10000) {
+      setAutoStatus("Waiting for a fresh live market tick.");
+      return;
+    }
 
     const riskReason = autoRiskStopReason(
       { trades: autoTradeCount, netProfit: autoPnl, consecutiveLosses: autoConsecutiveLosses },
@@ -204,7 +208,7 @@ export default function TradeScreen() {
         autoBusy.current = false;
       }
     })();
-  }, [autoEnabled, mode, connected, market, contract, digit, stake, duration, currency, autoTradeCount, autoPnl, autoConsecutiveLosses, autoMaxTrades, autoMaxLoss]);
+  }, [autoEnabled, mode, connected, feedStatus, market, contract, digit, stake, duration, currency, autoTradeCount, autoPnl, autoConsecutiveLosses, autoMaxTrades, autoMaxLoss]);
 
   const getAccounts = async () => {
     if (!appId.trim() || !token.trim()) {
