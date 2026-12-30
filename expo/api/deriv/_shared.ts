@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { webcrypto } from "node:crypto";
 export type ApiRequest = {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
@@ -44,26 +46,18 @@ export function setSessionAndClearTransaction(res: ApiResponse, encrypted: strin
 export function sessionCookieName(): string { return SESSION_COOKIE; }
 export function transactionCookieName(): string { return TX_COOKIE; }
 
-function toBase64Url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-function fromBase64Url(value: string): Uint8Array {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-async function encryptionKey(): Promise<CryptoKey> {
+function toBase64Url(bytes: Uint8Array): string { return Buffer.from(bytes).toString("base64url"); }
+function fromBase64Url(value: string): Uint8Array { return new Uint8Array(Buffer.from(value, "base64url")); }
+async function encryptionKey(): Promise<any> {
   const secret = process.env.DERIV_OAUTH_SESSION_SECRET;
   if (!secret || secret.length < 32) throw new Error("DERIV_OAUTH_SESSION_SECRET must contain at least 32 characters.");
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const digest = await webcrypto.subtle.digest("SHA-256", Buffer.from(secret));
+  return webcrypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 export async function sealSession(value: { accessToken: string; expiresAt: number }): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
   const key = await encryptionKey();
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(value)));
+  const encrypted = await webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, key, Buffer.from(JSON.stringify(value)));
   const combined = new Uint8Array(iv.length + encrypted.byteLength);
   combined.set(iv);
   combined.set(new Uint8Array(encrypted), iv.length);
@@ -76,8 +70,8 @@ export async function openSession(value: string): Promise<{ accessToken: string;
     const iv = combined.slice(0, 12);
     const encrypted = combined.slice(12);
     const key = await encryptionKey();
-    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(plain));
+    const plain = await webcrypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
+    const parsed: unknown = JSON.parse(Buffer.from(plain).toString("utf8"));
     if (!parsed || typeof parsed !== "object") return null;
     const session = parsed as Record<string, unknown>;
     if (typeof session.accessToken !== "string" || typeof session.expiresAt !== "number") return null;
