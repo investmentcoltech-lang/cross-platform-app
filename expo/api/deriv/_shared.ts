@@ -36,6 +36,11 @@ export function setCookie(res: ApiResponse, name: string, value: string, maxAge:
 export function clearCookie(res: ApiResponse, name: string): void {
   setCookie(res, name, "", 0);
 }
+export function setSessionAndClearTransaction(res: ApiResponse, encrypted: string, maxAge: number): void {
+  const tx = `${TX_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  const session = `${SESSION_COOKIE}=${encodeURIComponent(encrypted)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${Math.max(0, Math.floor(maxAge))}`;
+  res.setHeader("Set-Cookie", [tx, session]);
+}
 export function sessionCookieName(): string { return SESSION_COOKIE; }
 export function transactionCookieName(): string { return TX_COOKIE; }
 
