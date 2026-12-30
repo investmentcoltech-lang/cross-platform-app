@@ -20,6 +20,15 @@ export const tabs = [
     web: "monitoring",
   },
   {
+    name: "trade",
+    title: "Trade",
+    sf: "arrow.left.arrow.right",
+    selectedSf: "arrow.left.arrow.right",
+    md: "swap_horiz",
+    selectedMd: "swap_horiz",
+    web: "swap_horiz",
+  },
+  {
     name: "account",
     title: "Account",
     sf: "person.crop.circle",
