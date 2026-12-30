@@ -296,8 +296,8 @@ export default function TradeScreen() {
         <View className="mb-group rounded-card border border-border bg-card p-inset">
           <Text className="mb-stack text-[13px] font-semibold uppercase tracking-[1px] text-muted-foreground">Account mode</Text>
           <View className="flex-row gap-2">
-            <Button variant={mode === "demo" ? "solid" : "tinted"} className="flex-1" onPress={() => { setMode("demo"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "demo"))?.account_id ?? ""); disconnect(); }}>DEMO</Button>
-            <Button variant={mode === "real" ? "solid" : "tinted"} className="flex-1" onPress={() => { setMode("real"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "real"))?.account_id ?? ""); disconnect(); }}>REAL</Button>
+            <Button variant={mode === "demo" ? "default" : "tinted"} className="flex-1" onPress={() => { setMode("demo"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "demo"))?.account_id ?? ""); disconnect(); }}>DEMO</Button>
+            <Button variant={mode === "real" ? "default" : "tinted"} className="flex-1" onPress={() => { setMode("real"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "real"))?.account_id ?? ""); disconnect(); }}>REAL</Button>
           </View>
           {mode === "real" ? (
             <View className="mt-item">
@@ -319,12 +319,12 @@ export default function TradeScreen() {
             <View className="mt-item">
               <Text className="mb-stack text-[12px] text-muted-foreground">AVAILABLE {mode.toUpperCase()} ACCOUNTS</Text>
               {filteredAccounts.map((item) => (
-                <Button key={item.account_id} variant={accountId === item.account_id ? "solid" : "tinted"} className="mb-stack" onPress={() => { setAccountId(item.account_id); setQuote(null); }}>{item.account_id} · {item.currency}</Button>
+                <Button key={item.account_id} variant={accountId === item.account_id ? "default" : "tinted"} className="mb-stack" onPress={() => { setAccountId(item.account_id); setQuote(null); }}>{item.account_id} · {item.currency}</Button>
               ))}
               {filteredAccounts.length === 0 ? <Text className="text-[13px] text-muted-foreground">No {mode} account was returned for this token.</Text> : null}
             </View>
           ) : null}
-          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || (mode === "real" && !realUnlocked)} variant={connected ? "tinted" : "solid"} className="mt-item">
+          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || (mode === "real" && !realUnlocked)} variant={connected ? "tinted" : "default"} className="mt-item">
             {connected ? "Disconnect account" : "Connect selected account"}
           </Button>
           <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Your token stays in this screen's memory and is not saved to device storage. Never share it. Disconnect clears the active session.</Text>
@@ -340,7 +340,7 @@ export default function TradeScreen() {
               ["DIGITMATCH", "Matches"], ["DIGITDIFF", "Differs"], ["DIGITOVER", "Over"],
               ["DIGITUNDER", "Under"], ["DIGITEVEN", "Even"], ["DIGITODD", "Odd"],
             ] as [Contract, string][]).map(([value, label]) => (
-              <Button key={value} size="sm" variant={contract === value ? "solid" : "tinted"} onPress={() => { setContract(value); setQuote(null); }}>{label}</Button>
+              <Button key={value} variant={contract === value ? "default" : "tinted"} onPress={() => { setContract(value); setQuote(null); }}>{label}</Button>
             ))}
           </View>
           {isDigitContract ? (
