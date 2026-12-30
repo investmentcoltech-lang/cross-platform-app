@@ -49,8 +49,6 @@ export default function TradeScreen() {
   const [contract, setContract] = useState<Contract>("DIGITDIFF");
   const [digit, setDigit] = useState("6");
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [realPhrase, setRealPhrase] = useState("");
-  const [realUnlocked, setRealUnlocked] = useState(false);
   const [lastTrade, setLastTrade] = useState("");
   const [tradeCount, setTradeCount] = useState(0);
 
@@ -60,7 +58,7 @@ export default function TradeScreen() {
   const amount = Number(stake);
   const ticks = Number(duration);
   const canQuote = connected && !!market && Number.isFinite(amount) && amount > 0 && amount <= 1 && Number.isInteger(ticks) && ticks >= 1 && ticks <= 10 && (!isDigitContract || /^[0-9]$/.test(digit));
-  const canBuy = !!quote && canQuote && tradeCount < 10 && (mode === "demo" || realUnlocked);
+  const canBuy = mode === "demo" && !!quote && canQuote && tradeCount < 10;
 
   const rejectPending = (error: Error) => {
     for (const entry of pending.current.values()) {
@@ -140,8 +138,8 @@ export default function TradeScreen() {
       setNotice("Choose an account for the selected mode.");
       return;
     }
-    if (mode === "real" && !realUnlocked) {
-      setNotice("Real trading is locked. Complete the explicit real-account confirmation first.");
+    if (mode === "real") {
+      setNotice("Real-account execution is disabled in this preview until secure server-side OAuth is configured and reviewed.");
       return;
     }
     setBusy(true);
@@ -239,8 +237,8 @@ export default function TradeScreen() {
 
   const buyContract = async () => {
     if (!canBuy || !quote) return;
-    if (mode === "real" && !realUnlocked) {
-      setNotice("Real trading is locked.");
+    if (mode === "real") {
+      setNotice("Real-account purchases are disabled until secure server-side OAuth is configured and reviewed.");
       return;
     }
     setBusy(true);
@@ -260,15 +258,6 @@ export default function TradeScreen() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const unlockReal = () => {
-    if (realPhrase.trim() !== "ENABLE REAL") {
-      setNotice('Type ENABLE REAL exactly to unlock the real-account confirmation.');
-      return;
-    }
-    setRealUnlocked(true);
-    setNotice("Real mode unlocked for this session. You must still select a real account and confirm every purchase.");
   };
 
   const padding = {
@@ -300,11 +289,7 @@ export default function TradeScreen() {
             <Button variant={mode === "real" ? "default" : "tinted"} className="flex-1" onPress={() => { setMode("real"); setQuote(null); setAccountId(accounts.find((item) => isMode(item, "real"))?.account_id ?? ""); disconnect(); }}>REAL</Button>
           </View>
           {mode === "real" ? (
-            <View className="mt-item">
-              <Text className="text-[13px] leading-[19px] text-muted-foreground">Real trading is locked by default. Type the phrase below to enable this session. This does not place a trade.</Text>
-              <Input value={realPhrase} onChangeText={setRealPhrase} placeholder="Type ENABLE REAL" autoCapitalize="characters" className="mt-stack" />
-              <Button variant="tinted" onPress={unlockReal} className="mt-stack" disabled={realUnlocked}>{realUnlocked ? "Real mode unlocked" : "Unlock real mode"}</Button>
-            </View>
+            <Text className="mt-item text-[13px] leading-[19px] text-muted-foreground">Real-account execution is intentionally locked in this preview. We will enable it only after secure OAuth and server-side credential handling are configured and tested.</Text>
           ) : null}
         </View>
 
@@ -324,10 +309,10 @@ export default function TradeScreen() {
               {filteredAccounts.length === 0 ? <Text className="text-[13px] text-muted-foreground">No {mode} account was returned for this token.</Text> : null}
             </View>
           ) : null}
-          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || (mode === "real" && !realUnlocked)} variant={connected ? "tinted" : "default"} className="mt-item">
+          <Button onPress={connected ? disconnect : connectAccount} disabled={busy || !accountId || mode === "real"} variant={connected ? "tinted" : "default"} className="mt-item">
             {connected ? "Disconnect account" : "Connect selected account"}
           </Button>
-          <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Your token stays in this screen's memory and is not saved to device storage. Never share it. Disconnect clears the active session.</Text>
+          <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Use a demo-only token in this preview. The token is held in screen memory and not saved to device storage. Never paste a real-account token here.</Text>
         </View>
 
         <View className="mb-group rounded-card border border-border bg-card p-inset">
@@ -361,7 +346,7 @@ export default function TradeScreen() {
               <Text className="text-[13px] text-muted-foreground">Potential payout: {quote.payout.toFixed(2)} {currency}</Text>
               {quote.longcode ? <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">{quote.longcode}</Text> : null}
               <Button onPress={buyContract} disabled={!canBuy || busy} className="mt-item">{mode === "real" ? "Confirm REAL purchase" : "Confirm DEMO purchase"}</Button>
-              {mode === "real" ? <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">This sends a real-money order to Deriv. Check the stake, market and payout before confirming.</Text> : null}
+              {mode === "real" ? <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Real-money orders are disabled in this preview.</Text> : null}
             </View>
           ) : null}
           <Text className="mt-stack text-[12px] leading-[18px] text-muted-foreground">Trade controls are manual only in this phase. No strategy runs automatically. The first release caps stake at 1 account-currency unit and 10 purchases per session.</Text>
