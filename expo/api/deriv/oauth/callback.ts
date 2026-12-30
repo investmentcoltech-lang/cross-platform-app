@@ -1,5 +1,5 @@
 import type { ApiRequest, ApiResponse } from "../_shared";
-import { clearCookie, sealSession, setCookie, transactionCookieName, sessionCookieName, cookieValue } from "../_shared";
+import { sealSession, setSessionAndClearTransaction, transactionCookieName, cookieValue } from "../_shared";
 
 type OAuthTransaction = { state: string; verifier: string };
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -12,7 +12,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const returnedState = typeof query.state === "string" ? query.state : "";
   const oauthError = typeof query.error === "string" ? query.error : "";
   const rawTransaction = cookieValue(req, transactionCookieName());
-  clearCookie(res, transactionCookieName());
   if (oauthError) return res.redirect(302, home + "?deriv=cancelled");
   if (!code || !returnedState || !rawTransaction || !redirectUri || !clientId) {
     return res.redirect(302, home + "?deriv=invalid_callback");
@@ -44,7 +43,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
     const expiresAt = Date.now() + data.expires_in * 1000;
     const encrypted = await sealSession({ accessToken: data.access_token, expiresAt });
-    setCookie(res, sessionCookieName(), encrypted, data.expires_in);
+    setSessionAndClearTransaction(res, encrypted, data.expires_in);
     return res.redirect(302, home + "?deriv=connected");
   } catch {
     return res.redirect(302, home + "?deriv=callback_failed");
