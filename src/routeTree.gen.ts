@@ -10,33 +10,54 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiPublicDerivCallbackRouteImport } from './routes/api/public/deriv/callback'
+import { Route as ApiPublicDerivStartRouteImport } from './routes/api/public/deriv/start'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicDerivCallbackRoute = ApiPublicDerivCallbackRouteImport.update({
+  id: '/api/public/deriv/callback',
+  path: '/api/public/deriv/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicDerivStartRoute = ApiPublicDerivStartRouteImport.update({
+  id: '/api/public/deriv/start',
+  path: '/api/public/deriv/start',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/public/deriv/callback': typeof ApiPublicDerivCallbackRoute
+  '/api/public/deriv/start': typeof ApiPublicDerivStartRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/public/deriv/callback': typeof ApiPublicDerivCallbackRoute
+  '/api/public/deriv/start': typeof ApiPublicDerivStartRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/public/deriv/callback': typeof ApiPublicDerivCallbackRoute
+  '/api/public/deriv/start': typeof ApiPublicDerivStartRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/api/public/deriv/callback' | '/api/public/deriv/start'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/api/public/deriv/callback' | '/api/public/deriv/start'
+  id:
+    '__root__' | '/' | '/api/public/deriv/callback' | '/api/public/deriv/start'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiPublicDerivCallbackRoute: typeof ApiPublicDerivCallbackRoute
+  ApiPublicDerivStartRoute: typeof ApiPublicDerivStartRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +69,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/deriv/callback': {
+      id: '/api/public/deriv/callback'
+      path: '/api/public/deriv/callback'
+      fullPath: '/api/public/deriv/callback'
+      preLoaderRoute: typeof ApiPublicDerivCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/deriv/start': {
+      id: '/api/public/deriv/start'
+      path: '/api/public/deriv/start'
+      fullPath: '/api/public/deriv/start'
+      preLoaderRoute: typeof ApiPublicDerivStartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiPublicDerivCallbackRoute: ApiPublicDerivCallbackRoute,
+  ApiPublicDerivStartRoute: ApiPublicDerivStartRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
